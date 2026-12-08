@@ -43,6 +43,15 @@ test('buildInjectedSource guards origin and version idempotency', () => {
   assert.match(src, /"https:\/\/127\.0\.0\.1:9000"/);
   assert.match(src, /__agyFileCtxMenu\?\.version === VERSION/);
   assert.match(src, /globalThis\.__testRan = true;/);
+
+  const srcWithBootstrap = buildInjectedSource('globalThis.__testRan = true;', {
+    origin: 'https://127.0.0.1:9000',
+    version: '1.1.0',
+    settings: { locale: 'zh-CN', menuItems: [{ id: 'reveal', enabled: true, dividerAfter: false }] },
+    systemLocale: 'zh-CN'
+  });
+  assert.match(srcWithBootstrap, /__agyFileCtxBootstrap/);
+  assert.match(srcWithBootstrap, /"zh-CN"/);
 });
 
 test('handleBridgeRequest routes file.open, file.reveal, file.openWithList, file.openWith, and file.resolvePath', async () => {
@@ -67,6 +76,13 @@ test('handleBridgeRequest routes file.open, file.reveal, file.openWithList, file
   await handleBridgeRequest({ method: 'file.open', uri: 'file:///D:/demo.pdf' }, deps);
   await handleBridgeRequest({ method: 'file.reveal', uri: 'file:///D:/demo.pdf' }, deps);
   const list = await handleBridgeRequest({ method: 'file.openWithList' }, deps);
+  const settingsReply = await handleBridgeRequest({
+    method: 'settings.get',
+    }, {
+    ...deps,
+    getSettings: () => ({ locale: 'zh-CN', menuItems: [{ id: 'reveal', enabled: true, dividerAfter: false }] }),
+    systemLocale: 'zh-CN'
+  });
   await handleBridgeRequest({ method: 'file.openWith', uri: 'file:///D:/demo.pdf', appId: 'vscode', line: 5 }, deps);
   const resolved = await handleBridgeRequest({ method: 'file.resolvePath', uri: 'file:///D:/a.pdf#L12C3' }, deps);
 
@@ -77,6 +93,8 @@ test('handleBridgeRequest routes file.open, file.reveal, file.openWithList, file
     platform: 'win32'
   });
   assert.equal('command' in list.apps[0], false);
+  assert.equal(settingsReply.settings.locale, 'zh-CN');
+  assert.equal(settingsReply.settings.menuItems[0].id, 'reveal');
   assert.equal(calls[2].appId, 'vscode');
   assert.equal(resolved.name, '大论文终版(1).pdf');
   assert.equal(resolved.line, 12);

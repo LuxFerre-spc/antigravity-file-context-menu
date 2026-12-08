@@ -32,6 +32,29 @@ $copyItems = @(
     'sidecars'
 )
 
+function Sync-DirectoryInPlace {
+    param(
+        [string]$Source,
+        [string]$Destination
+    )
+    New-Item -ItemType Directory -Path $Destination -Force | Out-Null
+    $srcItems = @(Get-ChildItem -LiteralPath $Source -Force)
+    $srcNames = @($srcItems | ForEach-Object { $_.Name })
+    foreach ($existing in @(Get-ChildItem -LiteralPath $Destination -Force -ErrorAction SilentlyContinue)) {
+        if ($srcNames -notcontains $existing.Name) {
+            Remove-Item -LiteralPath $existing.FullName -Recurse -Force -ErrorAction SilentlyContinue
+        }
+    }
+    foreach ($item in $srcItems) {
+        $childDst = Join-Path $Destination $item.Name
+        if ($item.PSIsContainer) {
+            Sync-DirectoryInPlace -Source $item.FullName -Destination $childDst
+        } else {
+            Copy-Item -LiteralPath $item.FullName -Destination $childDst -Force
+        }
+    }
+}
+
 foreach ($rel in $copyItems) {
     $src = Join-Path $repoRoot $rel
     if (-not (Test-Path -LiteralPath $src)) {
@@ -39,10 +62,7 @@ foreach ($rel in $copyItems) {
     }
     $dst = Join-Path $TargetDir $rel
     if (Test-Path -LiteralPath $src -PathType Container) {
-        if (Test-Path -LiteralPath $dst) {
-            Remove-Item -LiteralPath $dst -Recurse -Force
-        }
-        Copy-Item -LiteralPath $src -Destination $dst -Recurse -Force
+        Sync-DirectoryInPlace -Source $src -Destination $dst
     } else {
         Copy-Item -LiteralPath $src -Destination $dst -Force
     }
