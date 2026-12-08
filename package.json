@@ -1,6 +1,6 @@
 {
   "name": "antigravity-file-context-menu",
-  "version": "1.0.0",
+  "version": "1.1.0",
   "private": true,
   "license": "MIT",
   "description": "Standalone inline file-link right-click context menu plugin for Antigravity 2.0.",

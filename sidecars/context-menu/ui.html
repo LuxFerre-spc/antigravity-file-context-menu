@@ -1,0 +1,849 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>File Context Menu</title>
+  <script src="/preload.js"></script>
+  <style>
+    :root {
+      color-scheme: light dark;
+      --bg: var(--background, #f8fafc);
+      --panel: var(--card, #ffffff);
+      --fg: var(--foreground, #0f172a);
+      --muted-fg: var(--muted-foreground, #64748b);
+      --line: var(--border, rgba(15, 23, 42, 0.12));
+      --soft: var(--muted, rgba(15, 23, 42, 0.05));
+      --brand: var(--primary, #2563eb);
+      --brand-fg: var(--primary-foreground, #ffffff);
+      --ok: #16a34a;
+      --warn: #d97706;
+      --err: #dc2626;
+      --radius: 10px;
+    }
+    @media (prefers-color-scheme: dark) {
+      :root {
+        --bg: var(--background, #111318);
+        --panel: var(--card, #181b22);
+        --fg: var(--foreground, #e2e8f0);
+        --muted-fg: var(--muted-foreground, #94a3b8);
+        --line: var(--border, rgba(255, 255, 255, 0.12));
+        --soft: var(--muted, rgba(255, 255, 255, 0.06));
+        --brand: var(--primary, #3b82f6);
+        --brand-fg: var(--primary-foreground, #ffffff);
+      }
+    }
+
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      padding: 16px;
+      background: var(--bg);
+      color: var(--fg);
+      font-family: var(--font-sans, system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif);
+      font-size: 13px;
+      line-height: 1.5;
+    }
+
+    .wrap {
+      max-width: 820px;
+      margin: 0 auto;
+      display: flex;
+      flex-direction: column;
+      gap: 14px;
+    }
+
+    .header {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      justify-content: space-between;
+      gap: 10px;
+      padding: 12px 14px;
+      background: var(--panel);
+      border: 1px solid var(--line);
+      border-radius: var(--radius);
+    }
+
+    .title-group {
+      display: flex;
+      flex-direction: column;
+      gap: 2px;
+    }
+
+    .title {
+      margin: 0;
+      font-size: 15px;
+      font-weight: 600;
+      display: flex;
+      align-items: center;
+      gap: 8px;
+    }
+
+    .subtitle {
+      font-size: 12px;
+      color: var(--muted-fg);
+    }
+
+    .header-actions {
+      display: flex;
+      align-items: center;
+      flex-wrap: wrap;
+      gap: 8px;
+    }
+
+    .status-pill {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      padding: 4px 10px;
+      border-radius: 999px;
+      font-size: 11.5px;
+      border: 1px solid var(--line);
+      background: var(--soft);
+      color: var(--fg);
+    }
+
+    .dot {
+      width: 7px;
+      height: 7px;
+      border-radius: 50%;
+      background: var(--warn);
+      flex-shrink: 0;
+    }
+    .dot.ok { background: var(--ok); }
+
+    select, button {
+      font: inherit;
+      color: inherit;
+    }
+
+    .lang-select {
+      padding: 4px 9px;
+      border-radius: 7px;
+      border: 1px solid var(--line);
+      background: var(--panel);
+      font-size: 12px;
+      cursor: pointer;
+    }
+
+    .grid {
+      display: grid;
+      grid-template-columns: minmax(0, 1.35fr) minmax(240px, 0.9fr);
+      gap: 14px;
+      align-items: start;
+    }
+    @media (max-width: 680px) {
+      .grid { grid-template-columns: 1fr; }
+    }
+
+    .card {
+      background: var(--panel);
+      border: 1px solid var(--line);
+      border-radius: var(--radius);
+      padding: 14px;
+      display: flex;
+      flex-direction: column;
+      gap: 10px;
+    }
+
+    .card-head {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+    }
+
+    .card-title {
+      margin: 0;
+      font-size: 13.5px;
+      font-weight: 600;
+    }
+
+    .card-hint {
+      font-size: 12px;
+      color: var(--muted-fg);
+    }
+
+    .item-list {
+      display: flex;
+      flex-direction: column;
+      gap: 6px;
+    }
+
+    .row {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      padding: 9px 10px;
+      border-radius: 8px;
+      border: 1px solid var(--line);
+      background: var(--bg);
+      transition: border-color 0.12s, background 0.12s, opacity 0.12s;
+    }
+    .row.disabled-item { opacity: 0.56; }
+    .row.dragging { opacity: 0.45; }
+    .row.drop-before { box-shadow: inset 0 2px 0 var(--brand); }
+    .row.drop-after { box-shadow: inset 0 -2px 0 var(--brand); }
+
+    .drag-handle {
+      cursor: grab;
+      color: var(--muted-fg);
+      user-select: none;
+      padding: 2px 3px;
+      font-size: 14px;
+      line-height: 1;
+    }
+    .drag-handle:active { cursor: grabbing; }
+
+    .row-icon {
+      display: inline-flex;
+      color: var(--muted-fg);
+      flex-shrink: 0;
+    }
+
+    .row-text {
+      flex: 1;
+      min-width: 0;
+    }
+
+    .row-label {
+      font-weight: 500;
+      font-size: 13px;
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+    }
+
+    .row-desc {
+      font-size: 11.5px;
+      color: var(--muted-fg);
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+    }
+
+    .row-controls {
+      display: flex;
+      align-items: center;
+      gap: 4px;
+      flex-shrink: 0;
+    }
+
+    .icon-btn, .pill-btn {
+      border: 1px solid var(--line);
+      background: var(--panel);
+      color: var(--fg);
+      border-radius: 6px;
+      cursor: pointer;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      transition: background 0.12s, border-color 0.12s;
+    }
+    .icon-btn {
+      width: 26px;
+      height: 26px;
+      font-size: 12px;
+      padding: 0;
+    }
+    .pill-btn {
+      height: 26px;
+      padding: 0 8px;
+      font-size: 11.5px;
+      gap: 4px;
+    }
+    .icon-btn:hover:not(:disabled), .pill-btn:hover:not(:disabled) {
+      background: var(--soft);
+    }
+    .icon-btn:disabled, .pill-btn:disabled {
+      opacity: 0.35;
+      cursor: not-allowed;
+    }
+    .pill-btn.active {
+      border-color: var(--brand);
+      color: var(--brand);
+      background: color-mix(in srgb, var(--brand) 10%, transparent);
+    }
+
+    .switch {
+      position: relative;
+      display: inline-flex;
+      align-items: center;
+      cursor: pointer;
+    }
+    .switch input {
+      position: absolute;
+      opacity: 0;
+      width: 0;
+      height: 0;
+    }
+    .track {
+      width: 32px;
+      height: 18px;
+      border-radius: 999px;
+      background: var(--line);
+      position: relative;
+      transition: background 0.15s;
+    }
+    .track::after {
+      content: '';
+      position: absolute;
+      top: 2px;
+      left: 2px;
+      width: 14px;
+      height: 14px;
+      border-radius: 50%;
+      background: #fff;
+      transition: transform 0.15s;
+      box-shadow: 0 1px 2px rgba(0,0,0,0.25);
+    }
+    .switch input:checked + .track {
+      background: var(--brand);
+    }
+    .switch input:checked + .track::after {
+      transform: translateX(14px);
+    }
+    .switch input:disabled + .track {
+      opacity: 0.45;
+      cursor: not-allowed;
+    }
+
+    .footer-bar {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 10px;
+      padding-top: 4px;
+      flex-wrap: wrap;
+    }
+
+    .save-msg {
+      font-size: 12px;
+      color: var(--muted-fg);
+      min-height: 18px;
+    }
+    .save-msg.ok { color: var(--ok); }
+    .save-msg.err { color: var(--err); }
+
+    .btn-secondary {
+      padding: 5px 11px;
+      border-radius: 7px;
+      border: 1px solid var(--line);
+      background: var(--panel);
+      font-size: 12px;
+      cursor: pointer;
+    }
+    .btn-secondary:hover { background: var(--soft); }
+
+    .preview-menu {
+      border-radius: 10px;
+      border: 1px solid var(--line);
+      background: var(--bg);
+      padding: 5px;
+      box-shadow: 0 8px 24px rgba(0,0,0,0.12);
+    }
+    .preview-item {
+      display: flex;
+      align-items: center;
+      gap: 9px;
+      padding: 7px 10px;
+      border-radius: 7px;
+      font-size: 13px;
+    }
+    .preview-item .lbl {
+      flex: 1;
+      overflow: hidden;
+      text-overflow: ellipsis;
+      white-space: nowrap;
+    }
+    .preview-sep {
+      height: 1px;
+      margin: 4px 6px;
+      background: var(--line);
+    }
+
+    .apps-box {
+      border-top: 1px solid var(--line);
+      padding-top: 10px;
+      display: flex;
+      flex-direction: column;
+      gap: 6px;
+    }
+    .chips {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 5px;
+    }
+    .chip {
+      padding: 2px 8px;
+      border-radius: 999px;
+      border: 1px solid var(--line);
+      background: var(--soft);
+      font-size: 11.5px;
+    }
+
+    .cdp-help {
+      font-size: 12px;
+      color: var(--muted-fg);
+      padding: 9px 11px;
+      border-radius: 8px;
+      border: 1px dashed var(--line);
+      background: var(--soft);
+      display: none;
+    }
+    .cdp-help.show { display: block; }
+    code {
+      font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+      font-size: 11.5px;
+      padding: 1px 4px;
+      border-radius: 4px;
+      background: var(--soft);
+    }
+  </style>
+</head>
+<body>
+  <div class="wrap">
+    <div class="header">
+      <div class="title-group">
+        <h1 class="title">File Context Menu</h1>
+        <div class="subtitle" id="subtitle"></div>
+      </div>
+      <div class="header-actions">
+        <span class="status-pill" id="cdp-pill">
+          <span class="dot" id="cdp-dot"></span>
+          <span id="cdp-text"></span>
+        </span>
+        <select class="lang-select" id="locale-select" aria-label="Language">
+          <option value="auto" id="opt-auto"></option>
+          <option value="zh-CN">简体中文</option>
+          <option value="en">English</option>
+        </select>
+      </div>
+    </div>
+
+    <div class="cdp-help" id="cdp-help"></div>
+
+    <div class="grid">
+      <div class="card">
+        <div class="card-head">
+          <div>
+            <h2 class="card-title" id="order-title"></h2>
+            <div class="card-hint" id="order-hint"></div>
+          </div>
+        </div>
+        <div class="item-list" id="item-list"></div>
+        <div class="footer-bar">
+          <span class="save-msg" id="save-msg"></span>
+          <button type="button" class="btn-secondary" id="reset-btn"></button>
+        </div>
+      </div>
+
+      <div class="card">
+        <div>
+          <h2 class="card-title" id="preview-title"></h2>
+          <div class="card-hint" id="preview-hint"></div>
+        </div>
+        <div class="preview-menu" id="preview-menu"></div>
+        <div class="apps-box">
+          <div class="card-hint" id="apps-title"></div>
+          <div class="chips" id="apps-chips"></div>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <script>
+    (() => {
+      const ICONS = {
+        openDefault: 'M14 3h7v7m-11 4L21 3m-4 10v6a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V9a2 2 0 0 1 2-2h6',
+        reveal: 'M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V7z',
+        openWith: 'M8 6h13M8 12h13M8 18h13M3 6h.01M3 12h.01M3 18h.01',
+        copyPath: 'M9 9h10v10H9zM5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1',
+        copyName: 'M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8zM14 2v6h6'
+      };
+
+      const state = {
+        settings: {
+          version: 1,
+          locale: 'auto',
+          menuItems: [
+            { id: 'openDefault', enabled: true, dividerAfter: false },
+            { id: 'reveal', enabled: true, dividerAfter: false },
+            { id: 'openWith', enabled: true, dividerAfter: true },
+            { id: 'copyPath', enabled: true, dividerAfter: false },
+            { id: 'copyName', enabled: true, dividerAfter: false }
+          ]
+        },
+        platform: 'win32',
+        systemLocale: 'zh-CN',
+        cdp: { attachedCount: 0, status: '' },
+        apps: [],
+        dragIndex: -1
+      };
+
+      const apiFetch = (url, options) => {
+        if (window.sidecar?.fetch) return window.sidecar.fetch(url, options);
+        return fetch(url, {
+          headers: { 'Content-Type': 'application/json', ...(options?.headers || {}) },
+          ...options
+        });
+      };
+
+      function isZh() {
+        if (state.settings.locale === 'zh-CN') return true;
+        if (state.settings.locale === 'en') return false;
+        const cands = [navigator.language, ...(navigator.languages || []), state.systemLocale];
+        return cands.some(v => String(v || '').toLowerCase().startsWith('zh'));
+      }
+
+      function getText() {
+        const zh = isZh();
+        const p = state.platform;
+        const explorerZh = p === 'darwin' ? '访达' : p === 'win32' ? '文件资源管理器' : '文件管理器';
+        const explorerEn = p === 'darwin' ? 'Finder' : p === 'win32' ? 'File Explorer' : 'File Manager';
+
+        return zh ? {
+          zh: true,
+          subtitle: '自定义聊天区 file:// 文件链接的右键菜单顺序、分割线与语言',
+          autoLocale: '跟随系统（自动）',
+          connected: n => `已挂载到 ${n} 个窗口`,
+          waiting: '等待调试端口',
+          cdpHint: '未检测到 Antigravity 调试端口：请确保启动快捷方式的目标参数包含 <code>--remote-debugging-port=0</code> 并重启 Antigravity。',
+          orderTitle: '菜单项顺序与显示',
+          orderHint: '拖拽左侧手柄或点击 ↑ / ↓ 调整顺序，修改会立即保存并同步到聊天右键菜单',
+          dividerBtn: '分割线',
+          dividerTitle: '在此项下方添加/取消分割线',
+          moveUp: '上移',
+          moveDown: '下移',
+          toggleItem: '显示/隐藏该菜单项',
+          resetBtn: '恢复默认顺序',
+          saved: '已保存并实时生效',
+          resetDone: '已恢复默认设置',
+          saveErr: '保存失败',
+          previewTitle: '右键菜单实时预览',
+          previewHint: '与聊天中右键蓝色文件链接时一致',
+          appsTitle: '「打开方式」已探测应用（软件名保持原名）：',
+          terminalApp: '终端',
+          defaultApp: '系统默认程序',
+          explorerApp: explorerZh,
+          items: {
+            openDefault: { label: '用默认程序打开', desc: '使用系统默认关联程序打开该文件或目录' },
+            reveal: { label: `在${explorerZh}中显示`, desc: `打开${explorerZh}并高亮定位文件路径` },
+            openWith: { label: '打开方式', desc: '展开本机编辑器、终端与系统打开子菜单' },
+            copyPath: { label: '复制文件路径', desc: '复制本地绝对路径到剪贴板' },
+            copyName: { label: '复制文件名', desc: '仅复制文件名到剪贴板' }
+          }
+        } : {
+          zh: false,
+          subtitle: 'Customize order, dividers, and language for chat file:// link context menus',
+          autoLocale: 'Follow System (Auto)',
+          connected: n => `Attached (${n} window${n > 1 ? 's' : ''})`,
+          waiting: 'Waiting for CDP port',
+          cdpHint: 'No Antigravity debugging port detected: launch Antigravity with <code>--remote-debugging-port=0</code> and restart.',
+          orderTitle: 'Menu Item Order & Visibility',
+          orderHint: 'Drag rows or use ↑ / ↓ arrows. Changes save and sync immediately.',
+          dividerBtn: 'Divider',
+          dividerTitle: 'Toggle separator below this item',
+          moveUp: 'Move up',
+          moveDown: 'Move down',
+          toggleItem: 'Show or hide item',
+          resetBtn: 'Reset to Defaults',
+          saved: 'Saved & applied',
+          resetDone: 'Reset to defaults',
+          saveErr: 'Save failed',
+          previewTitle: 'Live Menu Preview',
+          previewHint: 'Matches the right-click menu on inline file links',
+          appsTitle: 'Detected apps in "Open With":',
+          terminalApp: 'Terminal',
+          defaultApp: 'Default App',
+          explorerApp: explorerEn,
+          items: {
+            openDefault: { label: 'Open with Default App', desc: 'Launch with the registered OS default app' },
+            reveal: { label: `Reveal in ${explorerEn}`, desc: `Highlight the file path in ${explorerEn}` },
+            openWith: { label: 'Open With', desc: 'Submenu of detected editors and terminals' },
+            copyPath: { label: 'Copy File Path', desc: 'Copy full local path to clipboard' },
+            copyName: { label: 'Copy Filename', desc: 'Copy file name to clipboard' }
+          }
+        };
+      }
+
+      function makeSvg(d) {
+        const svg = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
+        svg.setAttribute('viewBox', '0 0 24 24');
+        svg.setAttribute('width', '15');
+        svg.setAttribute('height', '15');
+        const path = document.createElementNS('http://www.w3.org/2000/svg', 'path');
+        path.setAttribute('d', d);
+        path.setAttribute('fill', 'none');
+        path.setAttribute('stroke', 'currentColor');
+        path.setAttribute('stroke-width', '1.8');
+        path.setAttribute('stroke-linecap', 'round');
+        path.setAttribute('stroke-linejoin', 'round');
+        svg.appendChild(path);
+        return svg;
+      }
+
+      function setSaveMsg(msg, kind = '') {
+        const el = document.getElementById('save-msg');
+        el.textContent = msg || '';
+        el.className = 'save-msg' + (kind ? ` ${kind}` : '');
+      }
+
+      async function persistSettings(doneMsg) {
+        const t = getText();
+        try {
+          const res = await apiFetch('/api/settings', {
+            method: 'POST',
+            body: JSON.stringify(state.settings)
+          });
+          const data = await res.json();
+          if (!res.ok || data.error) throw new Error(data.error || t.saveErr);
+          state.settings = data.settings;
+          render();
+          setSaveMsg(doneMsg || getText().saved, 'ok');
+        } catch (err) {
+          setSaveMsg(`${t.saveErr}: ${err.message}`, 'err');
+        }
+      }
+
+      function moveItem(from, to) {
+        const list = state.settings.menuItems;
+        if (from < 0 || to < 0 || from >= list.length || to >= list.length || from === to) return;
+        const [moved] = list.splice(from, 1);
+        list.splice(to, 0, moved);
+        render();
+        void persistSettings();
+      }
+
+      function render() {
+        const t = getText();
+        document.documentElement.lang = t.zh ? 'zh-CN' : 'en';
+        document.getElementById('subtitle').textContent = t.subtitle;
+        document.getElementById('opt-auto').textContent = t.autoLocale;
+        document.getElementById('locale-select').value = state.settings.locale;
+
+        const attached = Number(state.cdp?.attachedCount || 0);
+        const dot = document.getElementById('cdp-dot');
+        dot.className = 'dot' + (attached > 0 ? ' ok' : '');
+        document.getElementById('cdp-text').textContent = attached > 0 ? t.connected(attached) : t.waiting;
+
+        const helpEl = document.getElementById('cdp-help');
+        helpEl.innerHTML = t.cdpHint;
+        helpEl.classList.toggle('show', attached === 0);
+
+        document.getElementById('order-title').textContent = t.orderTitle;
+        document.getElementById('order-hint').textContent = t.orderHint;
+        document.getElementById('reset-btn').textContent = t.resetBtn;
+        document.getElementById('preview-title').textContent = t.previewTitle;
+        document.getElementById('preview-hint').textContent = t.previewHint;
+        document.getElementById('apps-title').textContent = t.appsTitle;
+
+        const enabledCount = state.settings.menuItems.filter(i => i.enabled).length;
+        const listEl = document.getElementById('item-list');
+        listEl.replaceChildren();
+
+        state.settings.menuItems.forEach((entry, idx) => {
+          const meta = t.items[entry.id] || { label: entry.id, desc: '' };
+          const row = document.createElement('div');
+          row.className = 'row' + (entry.enabled ? '' : ' disabled-item');
+          row.draggable = true;
+
+          row.addEventListener('dragstart', e => {
+            state.dragIndex = idx;
+            row.classList.add('dragging');
+            if (e.dataTransfer) {
+              e.dataTransfer.effectAllowed = 'move';
+              e.dataTransfer.setData('text/plain', String(idx));
+            }
+          });
+          row.addEventListener('dragend', () => {
+            state.dragIndex = -1;
+            row.classList.remove('dragging');
+            listEl.querySelectorAll('.row').forEach(r => r.classList.remove('drop-before', 'drop-after'));
+          });
+          row.addEventListener('dragover', e => {
+            e.preventDefault();
+            if (state.dragIndex < 0 || state.dragIndex === idx) return;
+            const rect = row.getBoundingClientRect();
+            const before = (e.clientY - rect.top) < rect.height / 2;
+            row.classList.toggle('drop-before', before);
+            row.classList.toggle('drop-after', !before);
+          });
+          row.addEventListener('dragleave', () => {
+            row.classList.remove('drop-before', 'drop-after');
+          });
+          row.addEventListener('drop', e => {
+            e.preventDefault();
+            const from = state.dragIndex;
+            row.classList.remove('drop-before', 'drop-after');
+            if (from < 0 || from === idx) return;
+            const rect = row.getBoundingClientRect();
+            const before = (e.clientY - rect.top) < rect.height / 2;
+            let target = before ? idx : idx + 1;
+            if (from < target) target -= 1;
+            moveItem(from, target);
+          });
+
+          const handle = document.createElement('span');
+          handle.className = 'drag-handle';
+          handle.textContent = '⋮⋮';
+
+          const icon = document.createElement('span');
+          icon.className = 'row-icon';
+          icon.appendChild(makeSvg(ICONS[entry.id] || ICONS.openDefault));
+
+          const text = document.createElement('div');
+          text.className = 'row-text';
+          const lbl = document.createElement('div');
+          lbl.className = 'row-label';
+          lbl.textContent = entry.id === 'openWith' ? `${meta.label} ›` : meta.label;
+          const desc = document.createElement('div');
+          desc.className = 'row-desc';
+          desc.textContent = meta.desc;
+          text.append(lbl, desc);
+
+          const controls = document.createElement('div');
+          controls.className = 'row-controls';
+
+          const divBtn = document.createElement('button');
+          divBtn.type = 'button';
+          divBtn.className = 'pill-btn' + (entry.dividerAfter ? ' active' : '');
+          divBtn.textContent = t.dividerBtn;
+          divBtn.title = t.dividerTitle;
+          divBtn.addEventListener('click', () => {
+            entry.dividerAfter = !entry.dividerAfter;
+            render();
+            void persistSettings();
+          });
+
+          const upBtn = document.createElement('button');
+          upBtn.type = 'button';
+          upBtn.className = 'icon-btn';
+          upBtn.textContent = '↑';
+          upBtn.title = t.moveUp;
+          upBtn.disabled = idx === 0;
+          upBtn.addEventListener('click', () => moveItem(idx, idx - 1));
+
+          const downBtn = document.createElement('button');
+          downBtn.type = 'button';
+          downBtn.className = 'icon-btn';
+          downBtn.textContent = '↓';
+          downBtn.title = t.moveDown;
+          downBtn.disabled = idx === state.settings.menuItems.length - 1;
+          downBtn.addEventListener('click', () => moveItem(idx, idx + 1));
+
+          const switchWrap = document.createElement('label');
+          switchWrap.className = 'switch';
+          switchWrap.title = t.toggleItem;
+          const cb = document.createElement('input');
+          cb.type = 'checkbox';
+          cb.checked = entry.enabled;
+          cb.disabled = entry.enabled && enabledCount <= 1;
+          cb.addEventListener('change', () => {
+            entry.enabled = cb.checked;
+            render();
+            void persistSettings();
+          });
+          const track = document.createElement('span');
+          track.className = 'track';
+          switchWrap.append(cb, track);
+
+          controls.append(divBtn, upBtn, downBtn, switchWrap);
+          row.append(handle, icon, text, controls);
+          listEl.appendChild(row);
+        });
+
+        // Render live menu preview
+        const previewEl = document.getElementById('preview-menu');
+        previewEl.replaceChildren();
+        const visible = state.settings.menuItems.filter(i => i.enabled);
+        visible.forEach((entry, idx) => {
+          const meta = t.items[entry.id] || { label: entry.id };
+          const item = document.createElement('div');
+          item.className = 'preview-item';
+          item.appendChild(makeSvg(ICONS[entry.id] || ICONS.openDefault));
+          const span = document.createElement('span');
+          span.className = 'lbl';
+          span.textContent = meta.label;
+          item.appendChild(span);
+          if (entry.id === 'openWith') {
+            const ch = document.createElement('span');
+            ch.style.opacity = '0.6';
+            ch.textContent = '›';
+            item.appendChild(ch);
+          }
+          previewEl.appendChild(item);
+          if (entry.dividerAfter && idx < visible.length - 1) {
+            const sep = document.createElement('div');
+            sep.className = 'preview-sep';
+            previewEl.appendChild(sep);
+          }
+        });
+
+        // Render detected apps chips
+        const chipsEl = document.getElementById('apps-chips');
+        chipsEl.replaceChildren();
+        for (const app of state.apps) {
+          const chip = document.createElement('span');
+          chip.className = 'chip';
+          if (app.id === 'default') chip.textContent = t.defaultApp;
+          else if (app.id === 'explorer') chip.textContent = t.explorerApp;
+          else if (app.id === 'terminal' || app.id === 'gnome-terminal') chip.textContent = t.terminalApp;
+          else chip.textContent = app.label;
+          chipsEl.appendChild(chip);
+        }
+      }
+
+      document.getElementById('locale-select').addEventListener('change', e => {
+        state.settings.locale = e.target.value;
+        render();
+        void persistSettings();
+      });
+
+      document.getElementById('reset-btn').addEventListener('click', async () => {
+        const t = getText();
+        try {
+          const res = await apiFetch('/api/settings/reset', { method: 'POST', body: '{}' });
+          const data = await res.json();
+          if (!res.ok || data.error) throw new Error(data.error || t.saveErr);
+          state.settings = data.settings;
+          render();
+          setSaveMsg(getText().resetDone, 'ok');
+        } catch (err) {
+          setSaveMsg(`${t.saveErr}: ${err.message}`, 'err');
+        }
+      });
+
+      async function loadState() {
+        try {
+          const res = await apiFetch('/api/state', { method: 'GET' });
+          if (!res.ok) return;
+          const data = await res.json();
+          if (data.settings) state.settings = data.settings;
+          if (data.platform) state.platform = data.platform;
+          if (data.systemLocale) state.systemLocale = data.systemLocale;
+          if (data.cdp) state.cdp = data.cdp;
+          if (Array.isArray(data.apps)) state.apps = data.apps;
+          render();
+        } catch {}
+      }
+
+      render();
+      void loadState();
+      setInterval(() => {
+        void apiFetch('/api/state', { method: 'GET' })
+          .then(r => r.ok ? r.json() : null)
+          .then(data => {
+            if (!data?.cdp) return;
+            const prev = Number(state.cdp?.attachedCount || 0);
+            const next = Number(data.cdp?.attachedCount || 0);
+            state.cdp = data.cdp;
+            if (prev !== next) render();
+          })
+          .catch(() => {});
+      }, 3000);
+    })();
+  </script>
+</body>
+</html>
