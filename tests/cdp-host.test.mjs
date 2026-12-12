@@ -4,35 +4,35 @@ import {
   buildInjectedSource,
   handleBridgeRequest,
   isHubTarget,
+  isLoopbackHubPage,
+  isLoopbackHubUrl,
   isLoopbackHttpsPage
 } from '../lib/cdp-host.mjs';
 import { antigravityUserDataDir, devToolsPortFile } from '../lib/paths.mjs';
 
-test('isLoopbackHttpsPage and isHubTarget match Antigravity 2.0 conversation targets', () => {
-  assert.equal(
-    isLoopbackHttpsPage({ type: 'page', url: 'https://127.0.0.1:41234/c/abc123' }),
-    true
-  );
-  assert.equal(
-    isLoopbackHttpsPage({ type: 'iframe', url: 'https://127.0.0.1:41234/c/abc123' }),
-    false
-  );
-  assert.equal(
-    isLoopbackHttpsPage({ type: 'page', url: 'https://example.com/c/abc123' }),
-    false
-  );
-  assert.equal(
-    isHubTarget({ type: 'page', url: 'https://127.0.0.1:41234/c/conv_01', title: 'Chat' }),
-    true
-  );
-  assert.equal(
-    isHubTarget({ type: 'page', url: 'https://127.0.0.1:41234/other', title: 'My Workspace - Antigravity' }),
-    true
-  );
-  assert.equal(
-    isHubTarget({ type: 'page', url: 'https://127.0.0.1:41234/blank', title: 'DevTools' }),
-    false
-  );
+test('isLoopbackHubPage and isHubTarget match both HTTPS and Antigravity 2.40 HTTP Hub targets', () => {
+  for (const host of ['127.0.0.1', 'localhost', '[::1]']) {
+    for (const scheme of ['http', 'https']) {
+      const origin = `${scheme}://${host}:41234`;
+      assert.equal(isLoopbackHubPage({ type: 'page', url: `${origin}/c/abc123` }), true);
+      assert.equal(isHubTarget({ type: 'page', url: `${origin}/c/conv_01`, title: 'Chat' }), true);
+      assert.equal(isHubTarget({ type: 'page', url: `${origin}/other`, title: 'My Workspace - Antigravity' }), true);
+      assert.equal(isHubTarget({ type: 'page', url: `${origin}/blank`, title: 'DevTools' }), false);
+    }
+  }
+  assert.equal(isLoopbackHttpsPage({ type: 'page', url: 'http://127.0.0.1:41234/c/abc123' }), true);
+  assert.equal(isLoopbackHubPage({ type: 'iframe', url: 'http://127.0.0.1:41234/c/abc123' }), false);
+  for (const badUrl of [
+    'http://localhost',
+    'http://localhost:0',
+    'http://user@127.0.0.1:41234/c/abc',
+    'https://example.com/c/abc123',
+    'http://127.0.0.1.example.org:41234/c/abc'
+  ]) {
+    assert.equal(isLoopbackHubPage({ type: 'page', url: badUrl }), false, badUrl);
+    assert.equal(isHubTarget({ type: 'page', url: badUrl, title: 'Antigravity' }), false, badUrl);
+  }
+  assert.equal(isLoopbackHubUrl(new URL('http://127.0.0.1:5000')), true);
 });
 
 test('buildInjectedSource guards origin and version idempotency', () => {

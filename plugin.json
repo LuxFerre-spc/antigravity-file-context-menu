@@ -1,7 +1,7 @@
 {
   "name": "antigravity-file-context-menu",
   "displayName": "File Context Menu",
-  "version": "1.0.0",
+  "version": "1.0.1",
   "description": "Right-click inline file links in Antigravity 2.0 chats to open with the default app, choose an external editor/terminal, reveal in Explorer/Finder, or copy the file path.",
   "logo": "assets/logo.svg",
   "author": {
